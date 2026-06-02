@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>초등 과학 - 식물의 구조와 기능</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@700;800&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Nanum Gothic',sans-serif;background:#ffffff;padding:20px 10px;}
+#app{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:680px;margin:0 auto;}
+
+/* 상단 단계 진행 바 */
+#steps{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;}
+.step-pill{padding:8px 20px;border-radius:30px;font-size:13px;font-weight:800;cursor:pointer;border:2px solid transparent;transition:all .3s;}
+.step-pill.active{color:#fff;transform:scale(1.06);box-shadow:0 4px 12px rgba(0,0,0,0.15);}
+.step-pill.done{opacity:.55;}
+.sp-root{background:#92400e;border-color:#78350f;}
+.sp-stem{background:#2563eb;border-color:#1d4ed8;}
+.sp-leaf{background:#16a34a;border-color:#15803d;}
+.sp-photo{background:#d97706;border-color:#b45309;}
+.step-pill:not(.active){background:#f3f4f6;color:#6b7280;border-color:#e5e7eb;}
+
+/* 메인 캔버스 랩퍼 (반응형 최적화) */
+#cw{position:relative;width:100%;aspect-ratio:680/500;max-width:680px;}
+canvas{width:100%;height:100%;border-radius:18px;display:block;box-shadow:0 8px 28px rgba(0,0,0,0.12);background:#fff;}
+
+/* 정보 박스 */
+#info-wrap{width:100%;background:#f0fdf4;padding:14px;border-radius:12px;border:2px solid #bbf7d0;}
+#info-title{font-size:18px;font-weight:800;margin-bottom:6px;color:#14532d;}
+#info-body{font-size:14px;font-weight:700;color:#374151;line-height:1.7;min-height:42px;}
+
+/* 기능 카드들 */
+#cards{display:flex;gap:10px;width:100%;flex-wrap:wrap;}
+.card{flex:1;min-width:180px;border-radius:12px;padding:12px 14px;box-shadow:0 2px 6px rgba(0,0,0,0.02);}
+.card-icon{font-size:20px;margin-bottom:4px;}
+.card-title{font-size:13px;font-weight:800;margin-bottom:3px;}
+.card-desc{font-size:12px;font-weight:700;color:#4b5563;line-height:1.5;}
+
+/* 하단 컨트롤 */
+#controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;margin-top:5px;}
+button{padding:11px 24px;font-size:14px;font-weight:800;font-family:'Nanum Gothic',sans-serif;border:none;border-radius:30px;cursor:pointer;transition:transform .15s,opacity .15s;}
+button:active{transform:scale(.96);}
+button:disabled{opacity:.35;cursor:not-allowed;}
+#btn-prev{background:#f3f4f6;color:#374151;}
+#btn-next{background:#1d4ed8;color:#fff;padding:11px 30px;}
+#btn-play{background:#16a34a;color:#fff;box-shadow:0 4px 10px rgba(22,163,74,0.15);}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div id="steps">
+    <div class="step-pill sp-root active" onclick="goStep(0)">🌱 뿌리</div>
+    <span style="color:#d1d5db;font-size:18px;">›</span>
+    <div class="step-pill sp-stem" onclick="goStep(1)">🌿 줄기</div>
+    <span style="color:#d1d5db;font-size:18px;">›</span>
+    <div class="step-pill sp-leaf" onclick="goStep(2)">🍃 잎</div>
+    <span style="color:#d1d5db;font-size:18px;">›</span>
+    <div class="step-pill sp-photo" onclick="goStep(3)">☀️ 광합성</div>
+  </div>
+
+  <div id="cw">
+    <canvas id="c" width="680" height="500"></canvas>
+  </div>
+
+  <div id="info-wrap">
+    <div id="info-title">🌱 뿌리의 기능</div>
+    <div id="info-body">버튼을 눌러 물의 이동을 관찰해보세요!</div>
+  </div>
+
+  <div id="cards"></div>
+
+  <div id="controls">
+    <button id="btn-prev" onclick="prevStep()">← 이전</button>
+    <button id="btn-play" onclick="playAnim()">▶ 애니메이션 보기</button>
+    <button id="btn-next" onclick="nextStep()">다음 →</button>
+  </div>
+</div>
+
+<script>
+(function(){
+var cv=document.getElementById('c');
+var ctx=cv.getContext('2d');
+var W=680,H=500;
+var currentStep=0;
+var animId=null,busy=false;
+
+/* ═══════════════════════════════════════
+   단계 정의
+═══════════════════════════════════════ */
+var STEPS=[
+  {
+    id:'root',
+    title:'🌱 뿌리의 기능',
+    cards:[
+      {icon:'💧',title:'물 흡수',desc:'뿌리털로 흙 속의\n물과 무기양분을 흡수해요'},
+      {icon:'🏗️',title:'지지',desc:'식물이 쓰러지지 않도록\n땅에 고정해줘요'},
+      {icon:'📦',title:'양분 저장',desc:'만들어진 양분을\n뿌리에 저장하기도 해요'}
+    ],
+    draw:drawRoot,
+    anim:animRoot
+  },
+  {
+    id:'stem',
+    title:'🌿 줄기의 기능',
+    cards:[
+      {icon:'🔵',title:'물관 (위로↑)',desc:'뿌리에서 흡수한 물이\n물관을 통해 위로 올라가요'},
+      {icon:'🔴',title:'체관 (아래로↓)',desc:'잎에서 만든 양분이\n체관을 통해 아래로 내려와요'},
+      {icon:'🌸',title:'지지·저장',desc:'잎·꽃을 받쳐주고\n양분을 저장하기도 해요'}
+    ],
+    draw:drawStem,
+    anim:animStem
+  },
+  {
+    id:'leaf',
+    title:'🍃 잎의 기능',
+    cards:[
+      {icon:'☀️',title:'광합성',desc:'빛+물+CO₂로\n포도당(양분)을 만들어요'},
+      {icon:'💨',title:'증산 작용',desc:'기공으로 수증기가\n빠져나가요 (물 이동의 힘!)'},
+      {icon:'🫁',title:'기체 교환',desc:'CO₂를 흡수하고\n산소(O₂)를 내보내요'}
+    ],
+    draw:drawLeafScene,
+    anim:animLeaf
+  },
+  {
+    id:'photo',
+    title:'☀️ 광합성 과정',
+    cards:[
+      {icon:'💧+☁️',title:'재료',desc:'물(뿌리에서) +\n이산화탄소(기공으로)'},
+      {icon:'⚡',title:'에너지',desc:'햇빛을 엽록소가\n흡수해 에너지로 사용'},
+      {icon:'🍬+🌬️',title:'결과',desc:'포도당(양분) 생성 +\n산소 방출 → 녹말 저장'}
+    ],
+    draw:drawPhotoScene,
+    anim:animPhoto
+  }
+];
+
+/* ═══════════════════════════════════════
+   공통 일러스트 유틸 (나무 모양 대폭 개선)
+═══════════════════════════════════════ */
+function lerp(a,b,t){return a+(b-a)*t;}
+function ease(t){return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;}
+
+// 고급스럽고 자연스러운 나뭇잎 수관 그리기 함수
+function drawRichCanopy(cx, cy, baseRadius) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(16,65,34,0.15)';
+  ctx.shadowBlur = 15;
+
+  // 동화책 느낌의 자연스러운 나뭇잎 레이어 덩어리 배치
+  var blobs = [
+    {dx: 0, dy: 15, r: baseRadius * 1.1, c1: '#16a34a', c2: '#14532d'}, // 맨 뒤 어두운 베이스
+    {dx: -55, dy: 0, r: baseRadius * 0.9, c1: '#22c55e', c2: '#166534'},
+    {dx: 55, dy: -5, r: baseRadius * 0.9, c1: '#15803d', c2: '#14532d'},
+    {dx: -30, dy: -45, r: baseRadius * 0.85, c1: '#4ade80', c2: '#15803d'}, // 상단 밝은 영역
+    {dx: 35, dy: -40, r: baseRadius * 0.85, c1: '#4ade80', c2: '#16a34a'},
+    {dx: 0, dy: -20, r: baseRadius * 0.95, c1: '#22c55e', c2: '#15803d'}
+  ];
+
+  blobs.forEach(function(b) {
+    var g = ctx.createRadialGradient(cx + b.dx - b.r*0.3, cy + b.dy - b.r*0.3, b.r * 0.2, cx + b.dx, cy + b.dy, b.r);
+    g.addColorStop(0, b.c1);
+    g.addColorStop(1, b.c2);
+    ctx.beginPath();
+    ctx.arc(cx + b.dx, cy + b.dy, b.r, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+// 부드러운 곡선형 입체 나무 기둥 그리기 함수
+function drawArtisticTrunk(bx, by, tw, th) {
+  ctx.save();
+  var cx = bx;
+  var tg = ctx.createLinearGradient(cx - tw, 0, cx + tw, 0);
+  tg.addColorStop(0, '#4a2008');
+  tg.addColorStop(0.25, '#78350f');
+  tg.addColorStop(0.5, '#a16207');  // 중앙 입체 하이라이트
+  tg.addColorStop(0.8, '#78350f');
+  tg.addColorStop(1, '#4a2008');
+  ctx.fillStyle = tg;
+
+  ctx.beginPath();
+  // 자연스럽게 밑동이 쫙 퍼지는 유기적인 나무 실루엣 곡선
+  ctx.moveTo(cx - tw * 1.5, by); // 뿌리와 연결되는 넓은 밑바닥 왼쪽
+  ctx.quadraticCurveTo(cx - tw * 0.8, by - th * 0.2, cx - tw * 0.6, by - th * 0.5);
+  ctx.lineTo(cx - tw * 0.5, by - th); // 나뭇잎으로 들어가는 상단 왼쪽
+  ctx.lineTo(cx + tw * 0.5, by - th); // 상단 오른쪽
+  ctx.lineTo(cx + tw * 0.6, by - th * 0.5);
+  ctx.quadraticCurveTo(cx + tw * 0.8, by - th * 0.2, cx + tw * 1.5, by); // 퍼지는 밑바닥 오른쪽
+  ctx.closePath();
+  ctx.fill();
+
+  // 은은한 세로 나무 질감 결 선 추가
+  ctx.strokeStyle = 'rgba(74,32,8,0.25)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx - tw*0.2, by); ctx.quadraticCurveTo(cx - tw*0.1, by - th*0.5, cx - tw*0.1, by - th);
+  ctx.moveTo(cx + tw*0.2, by); ctx.quadraticCurveTo(cx + tw*0.1, by - th*0.5, cx + tw*0.1, by - th);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSoilStrip(y,h){
+  var g=ctx.createLinearGradient(0,y,0,y+h);
+  g.addColorStop(0,'#92400e');g.addColorStop(.3,'#78350f');g.addColorStop(1,'#3d1f0a');
+  ctx.fillStyle=g;ctx.fillRect(0,y,W,h);
+  /* 땅 표면 울퉁불퉁 */
+  ctx.beginPath();ctx.moveTo(0,y);
+  for(var x=0;x<=W;x+=22)ctx.lineTo(x,y+Math.sin(x*.08)*5);
+  ctx.lineTo(W,y);ctx.closePath();ctx.fillStyle='#a16207';ctx.fill();
+}
+
+function drawGrass(y){
+  for(var gx=5;gx<W;gx+=14){
+    var gh=12+Math.sin(gx*.28)*4;
+    ctx.beginPath();
+    ctx.moveTo(gx,y+Math.sin(gx*.08)*5);
+    ctx.quadraticCurveTo(gx-4,y-gh*.6,gx-1,y-gh);
+    ctx.quadraticCurveTo(gx+4,y-gh*.6,gx,y+Math.sin(gx*.08)*5);
+    ctx.fillStyle=gx%28<14?'#4ade80':'#22c55e';ctx.fill();
+  }
+}
+
+function drawLeafShape(lx,ly,sc,angle,shade){
+  ctx.save();ctx.translate(lx,ly);ctx.rotate(angle);ctx.scale(sc,sc);
+  var dark=shade===2?'#145a22':(shade===1?'#1a7a2e':'#22a040');
+  var mid=shade===2?'#1e8030':(shade===1?'#28a844':'#36c458');
+  var lite=shade===2?'#28a040':(shade===1?'#3ac060':'#50d870');
+  var bg=ctx.createLinearGradient(-18,-32,18,32);
+  bg.addColorStop(0,dark);bg.addColorStop(.45,mid);bg.addColorStop(1,lite);
+  ctx.beginPath();
+  ctx.moveTo(0,30);ctx.bezierCurveTo(14,20,22,5,18,-10);
+  ctx.bezierCurveTo(15,-20,8,-30,0,-34);
+  ctx.bezierCurveTo(-8,-30,-15,-20,-18,-10);
+  ctx.bezierCurveTo(-22,5,-14,20,0,30);
+  ctx.fillStyle=bg;ctx.fill();ctx.strokeStyle=dark;ctx.lineWidth=.5;ctx.stroke();
+  ctx.beginPath();ctx.moveTo(0,28);ctx.quadraticCurveTo(1,0,0,-33);
+  ctx.strokeStyle='rgba(0,60,10,0.5)';ctx.lineWidth=1.4;ctx.stroke();
+  var vys=[-22,-12,-1,10,20];
+  for(var i=0;i<vys.length;i++){
+    var vy=vys[i],sp=13-Math.abs(vy+3)*.22;
+    ctx.beginPath();ctx.moveTo(0,vy);ctx.quadraticCurveTo(sp*.55,vy+4,sp*.85,vy+6);
+    ctx.strokeStyle='rgba(0,60,10,0.22)';ctx.lineWidth=.9;ctx.stroke();
+    ctx.beginPath();ctx.moveTo(0,vy);ctx.quadraticCurveTo(-sp*.55,vy+4,-sp*.85,vy+6);
+    ctx.strokeStyle='rgba(0,60,10,0.22)';ctx.lineWidth=.9;ctx.stroke();
+  }
+  ctx.beginPath();ctx.moveTo(0,30);ctx.lineTo(0,40);ctx.strokeStyle='#6b3a1f';ctx.lineWidth=2.2;ctx.stroke();
+  ctx.restore();
+}
+
+/* ═══════════════════════════════════════
+   STEP 0 — 뿌리 클로즈업
+═══════════════════════════════════════ */
+function drawRoot(phase){
+  /* 배경: 땅속 클로즈업 — 위쪽 조금만 하늘, 나머지 흙 */
+  var skyH=90;
+  var g=ctx.createLinearGradient(0,0,0,skyH);
+  g.addColorStop(0,'#bae6fd');g.addColorStop(1,'#e0f2fe');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,skyH);
+  drawSoilStrip(skyH,H-skyH);
+  drawGrass(skyH);
+
+  /* 자연스러운 입체 밑동 줄기 배치 */
+  drawArtisticTrunk(340, skyH + 50, 24, 60);
+
+  /* 뿌리들 */
+  ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+  var cx=340,baseY=skyH+50;
+  var roots=[
+    {p:[cx,baseY,cx,baseY+45,cx,baseY+95],w:18,c:'#a16207'},
+    {p:[cx,baseY+25,cx-42,baseY+65,cx-105,baseY+110],w:13,c:'#92400e'},
+    {p:[cx,baseY+25,cx+42,baseY+65,cx+105,baseY+110],w:13,c:'#92400e'},
+    {p:[cx-105,baseY+110,cx-140,baseY+140,cx-178,baseY+168],w:9,c:'#78350f'},
+    {p:[cx+105,baseY+110,cx+140,baseY+140,cx+178,baseY+168],w:9,c:'#78350f'},
+    {p:[cx,baseY+95,cx-18,baseY+130,cx-35,baseY+165],w:8,c:'#78350f'},
+    {p:[cx,baseY+95,cx+18,baseY+130,cx+35,baseY+165],w:8,c:'#78350f'},
+    {p:[cx-178,baseY+168,cx-198,baseY+188,cx-215,baseY+178],w:5,c:'#6b3a1f'},
+    {p:[cx+178,baseY+168,cx+198,baseY+188,cx+215,baseY+178],w:5,c:'#6b3a1f'},
+    {p:[cx-178,baseY+168,cx-192,baseY+200,cx-205,baseY+220],w:4,c:'#6b3a1f'},
+    {p:[cx+178,baseY+168,cx+192,baseY+200,cx+205,baseY+220],w:4,c:'#6b3a1f'},
+    {p:[cx-35,baseY+165,cx-55,baseY+192,cx-72,baseY+215],w:4,c:'#6b3a1f'},
+    {p:[cx+35,baseY+165,cx+55,baseY+192,cx+72,baseY+215],w:4,c:'#6b3a1f'},
+    /* 잔뿌리 */
+    {p:[cx-105,baseY+110,cx-80,baseY+128,cx-62,baseY+120],w:3,c:'#5c2d0a'},
+    {p:[cx+105,baseY+110,cx+80,baseY+128,cx+62,baseY+120],w:3,c:'#5c2d0a'},
+    {p:[cx-178,baseY+168,cx-165,baseY+192,cx-155,baseY+208],w:2,c:'#5c2d0a'},
+    {p:[cx+178,baseY+168,cx+165,baseY+192,cx+155,baseY+208],w:2,c:'#5c2d0a'},
+  ];
+  for(var i=0;i<roots.length;i++){
+    var r=roots[i];
+    ctx.beginPath();ctx.moveTo(r.p[0],r.p[1]);ctx.quadraticCurveTo(r.p[2],r.p[3],r.p[4],r.p[5]);
+    ctx.strokeStyle=r.c;ctx.lineWidth=r.w;ctx.stroke();
+  }
+
+  /* 뿌리털 디테일 터치 */
+  var hairBase=[[cx-105,baseY+110],[cx+105,baseY+110],[cx-178,baseY+168],[cx+178,baseY+168],[cx-35,baseY+165],[cx+35,baseY+165]];
+  for(var hi=0;hi<hairBase.length;hi++){
+    for(var hj=0;hj<5;hj++){
+      var hx=hairBase[hi][0]+(hj-2)*8,hy=hairBase[hi][1]+hj*6;
+      var len=14+hj*2;
+      ctx.beginPath();ctx.moveTo(hx,hy);
+      ctx.quadraticCurveTo(hx+(hi%2===0?-9:9),hy+len*.5,hx+(hi%2===0?-5:5),hy+len);
+      ctx.strokeStyle='rgba(217,119,6,0.65)';ctx.lineWidth=1.3;ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  /* 물방울 애니메이션 */
+  if(phase!=null){
+    var wPositions=[[cx-105,baseY+110],[cx+105,baseY+110],[cx-178,baseY+168],[cx+178,baseY+168]];
+    for(var wi=0;wi<wPositions.length;wi++){
+      var wp=phase-(wi*.18);
+      if(wp>0&&wp<1){
+        var wx=wPositions[wi][0],wy=wPositions[wi][1];
+        var tx=lerp(wx,cx,ease(Math.min(wp*2,1)));
+        var ty=lerp(wy,baseY+50,ease(Math.min(wp*2,1)));
+        if(wp>.5){var s=ease((wp-.5)*2);tx=lerp(cx,cx,s);ty=lerp(baseY+50,baseY,s);}
+        ctx.save();
+        ctx.beginPath();ctx.arc(tx,ty,8,0,Math.PI*2);
+        ctx.fillStyle='#3b82f6';ctx.shadowColor='#93c5fd';ctx.shadowBlur=12;ctx.fill();
+        ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=2;ctx.stroke();
+        ctx.restore();
+      }
+    }
+    if(phase>.6){
+      var sp2=ease((phase-.6)/.4);
+      var wy2=lerp(baseY+95,baseY,sp2);
+      ctx.save();
+      ctx.beginPath();ctx.arc(cx,wy2,10,0,Math.PI*2);
+      ctx.fillStyle='#2563eb';ctx.shadowColor='#93c5fd';ctx.shadowBlur=16;ctx.fill();
+      ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=2.5;ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /* 라벨 */
+  drawLabel('뿌리털이 물을 흡수해요!',cx,baseY+260,'#fef3c7','#78350f');
+}
+
+/* ═══════════════════════════════════════
+   STEP 1 — 줄기 클로즈업
+═══════════════════════════════════════ */
+function drawStem(waterY){
+  /* 배경 */
+  var g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#f0fdf4');g.addColorStop(1,'#e0f2fe');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+
+  /* 줄기 단면 리얼하고 예쁘게 입체 묘사 */
+  var cx=W/2,tw=90,tx=cx-tw/2;
+  var tg=ctx.createLinearGradient(tx,0,tx+tw,0);
+  tg.addColorStop(0,'#4a2008');tg.addColorStop(0.2,'#78350f');
+  tg.addColorStop(.5,'#a16207'); // 센터 볼륨감 하이라이트
+  tg.addColorStop(.8,'#78350f');tg.addColorStop(1,'#4a2008');
+  ctx.fillStyle=tg;
+  ctx.beginPath();
+  ctx.moveTo(tx,H);ctx.lineTo(tx,60);
+  ctx.bezierCurveTo(tx,35,tx+15,22,cx,20);
+  ctx.bezierCurveTo(tx+tw-15,22,tx+tw,35,tx+tw,60);
+  ctx.lineTo(tx+tw,H);ctx.closePath();
+  ctx.fill();
+
+  /* 나이테 무늬 우아하게 추가 */
+  ctx.save();ctx.setLineDash([5,12]);
+  for(var y=90;y<H;y+=40){
+    ctx.beginPath();ctx.moveTo(tx+8,y);ctx.bezierCurveTo(tx+25,y-5,tx+tw-25,y-5,tx+tw-8,y);
+    ctx.strokeStyle='rgba(74,32,8,0.22)';ctx.lineWidth=1.5;ctx.stroke();
+  }
+  ctx.setLineDash([]);ctx.restore();
+
+  /* 물관 (파란 점선) */
+  ctx.save();
+  ctx.beginPath();ctx.moveTo(cx-16,H);ctx.lineTo(cx-16,60);
+  ctx.strokeStyle='rgba(37,99,235,0.65)';ctx.lineWidth=8;ctx.setLineDash([14,8]);ctx.stroke();ctx.setLineDash([]);
+  /* 화살표 위 */
+  ctx.beginPath();ctx.moveTo(cx-16,48);ctx.lineTo(cx-25,70);ctx.lineTo(cx-7,70);ctx.closePath();
+  ctx.fillStyle='rgba(37,99,235,0.9)';ctx.fill();
+  
+  /* 체관 (빨간 점선) */
+  ctx.beginPath();ctx.moveTo(cx+16,60);ctx.lineTo(cx+16,H);
+  ctx.strokeStyle='rgba(220,38,38,0.65)';ctx.lineWidth=8;ctx.setLineDash([14,8]);ctx.stroke();ctx.setLineDash([]);
+  /* 화살표 아래 */
+  ctx.beginPath();ctx.moveTo(cx+16,H-10);ctx.lineTo(cx+7,H-32);ctx.lineTo(cx+25,H-32);ctx.closePath();
+  ctx.fillStyle='rgba(220,38,38,0.9)';ctx.fill();
+  ctx.restore();
+
+  /* 물관·체관 라벨 */
+  roundRect2(cx-125,32,100,28,14,'#dbeafe');
+  ctx.font='bold 12px Nanum Gothic,sans-serif';ctx.fillStyle='#1e40af';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('물관 — 물 ↑',cx-75,46);
+  roundRect2(cx+25,32,110,28,14,'#fee2e2');
+  ctx.fillStyle='#991b1b';ctx.fillText('체관 — 양분 ↓',cx+80,46);
+
+  /* 물방울 이동 */
+  if(waterY!=null){
+    ctx.save();
+    ctx.beginPath();ctx.arc(cx-16,waterY,11,0,Math.PI*2);
+    ctx.fillStyle='#3b82f6';ctx.shadowColor='#93c5fd';ctx.shadowBlur=16;ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=2.5;ctx.stroke();
+    ctx.beginPath();ctx.arc(cx-20,waterY-4,4,0,Math.PI*2);
+    ctx.fillStyle='rgba(255,255,255,.55)';ctx.shadowBlur=0;ctx.fill();
+    ctx.restore();
+    
+    if(waterY<H*.4){
+      var ny=lerp(H*.15,H*.95,(H*.4-waterY)/(H*.4-H*.05));
+      ctx.save();ctx.beginPath();
+      for(var hi2=0;hi2<6;hi2++){var ha=hi2*Math.PI/3-Math.PI/6;ctx.lineTo(cx+16+Math.cos(ha)*10,ny+Math.sin(ha)*10);}
+      ctx.closePath();ctx.fillStyle='#f59e0b';ctx.shadowColor='#fcd34d';ctx.shadowBlur=14;ctx.fill();
+      ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=2;ctx.stroke();ctx.restore();
+    }
+  }
+
+  /* 양 옆 라벨 */
+  drawLabel('줄기 안에는 두 개의 관이 있어요!',cx,H-18,'#fff7ed','#7c2d12');
+}
+
+/* ═══════════════════════════════════════
+   STEP 2 — 잎 클로즈업
+═══════════════════════════════════════ */
+function drawLeafScene(phase){
+  var g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#e0f2fe');g.addColorStop(1,'#f0fdf4');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+
+  /* 큰 잎 하나 클로즈업 무늬 세련되게 보정 */
+  ctx.save();ctx.translate(W/2,H/2+30);
+  var sc=5.5;
+  ctx.scale(sc,sc);
+  var dark='#16a34a',mid='#22c55e',lite='#4ade80';
+  var bg=ctx.createLinearGradient(-18,-32,18,32);
+  bg.addColorStop(0,dark);bg.addColorStop(.45,mid);bg.addColorStop(1,lite);
+  ctx.beginPath();
+  ctx.moveTo(0,30);ctx.bezierCurveTo(14,20,22,5,18,-10);
+  ctx.bezierCurveTo(15,-20,8,-30,0,-34);
+  ctx.bezierCurveTo(-8,-30,-15,-20,-18,-10);
+  ctx.bezierCurveTo(-22,5,-14,20,0,30);
+  ctx.fillStyle=bg;ctx.fill();ctx.strokeStyle=dark;ctx.lineWidth=.5;ctx.stroke();
+  /* 주맥 */
+  ctx.beginPath();ctx.moveTo(0,28);ctx.quadraticCurveTo(1,0,0,-33);
+  ctx.strokeStyle='rgba(20,83,45,0.6)';ctx.lineWidth=1;ctx.stroke();
+  /* 측맥 */
+  var vys2=[-24,-14,-3,8,18];
+  for(var i=0;i<vys2.length;i++){
+    var vy=vys2[i],sp=13-Math.abs(vy+3)*.22;
+    ctx.beginPath();ctx.moveTo(0,vy);ctx.quadraticCurveTo(sp*.55,vy+4,sp*.85,vy+6);
+    ctx.strokeStyle='rgba(20,83,45,0.32)';ctx.lineWidth=.7;ctx.stroke();
+    ctx.beginPath();ctx.moveTo(0,vy);ctx.quadraticCurveTo(-sp*.55,vy+4,-sp*.85,vy+6);
+    ctx.strokeStyle='rgba(20,83,45,0.32)';ctx.lineWidth=.7;ctx.stroke();
+  }
+  ctx.restore();
+
+  /* 기공 표시 */
+  var stomata=[[W/2-60,H/2+80],[W/2+70,H/2+100],[W/2-30,H/2+120],[W/2+30,H/2+50]];
+  for(var si=0;si<stomata.length;si++){
+    ctx.save();
+    ctx.beginPath();ctx.ellipse(stomata[si][0],stomata[si][1],9,5,si*.4,0,Math.PI*2);
+    ctx.fillStyle='rgba(74,222,128,0.5)';ctx.fill();
+    ctx.strokeStyle='#15803d';ctx.lineWidth=1.5;ctx.stroke();
+    ctx.restore();
+  }
+
+  /* 물방울 이동 (물관 → 잎으로) */
+  if(phase!=null&&phase<.5){
+    var wp=ease(phase/.5);
+    var wx2=lerp(W/2,W/2-40,wp),wy2=lerp(H+20,H/2+30,wp);
+    ctx.save();ctx.beginPath();ctx.arc(wx2,wy2,11,0,Math.PI*2);
+    ctx.fillStyle='#3b82f6';ctx.shadowColor='#93c5fd';ctx.shadowBlur=16;ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=2;ctx.stroke();ctx.restore();
+  }
+  /* 증산 — 기공에서 수증기 */
+  if(phase!=null&&phase>.3){
+    var vp=(phase-.3)/.7;
+    for(var vi=0;vi<stomata.length;vi++){
+      if(vp>vi*.2){
+        var vrise=(vp-vi*.2)*60;
+        ctx.save();ctx.globalAlpha=Math.max(0,(1-vp+vi*.1)*.7);
+        ctx.beginPath();ctx.arc(stomata[vi][0]+Math.sin(vrise*.1)*5,stomata[vi][1]-vrise,7,0,Math.PI*2);
+        ctx.fillStyle='rgba(186,230,253,0.75)';ctx.strokeStyle='rgba(56,189,248,0.85)';ctx.lineWidth=1;ctx.fill();ctx.stroke();
+        ctx.font='bold 8px sans-serif';ctx.fillStyle='#0369a1';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText('H₂O',stomata[vi][0]+Math.sin(vrise*.1)*5,stomata[vi][1]-vrise);
+        ctx.globalAlpha=1;ctx.restore();
+      }
+    }
+  }
+
+  drawLabel('기공으로 수증기가 나가는 증산 작용!',W/2,H-16,'#dcfce7','#166534');
+  ctx.font='bold 11px Nanum Gothic,sans-serif';ctx.fillStyle='#166534';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText('← 기공(숨구멍)',stomata[0][0]+13,stomata[0][1]);
+}
+
+/* ═══════════════════════════════════════
+   STEP 3 — 광합성 클로즈업 (나무 마스터 버전을 기반으로 고도화)
+═══════════════════════════════════════ */
+function drawPhotoScene(phase){
+  /* 배경 */
+  var g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#e0f2fe'); // 푸른 하늘 기반
+  g.addColorStop(0.65,'#f0fdf4');
+  g.addColorStop(0.65,'#a16207'); // 하단 흙 표면 레이아웃 자연스럽게 노출
+  g.addColorStop(1,'#78350f');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+
+  // 초록 잔디 그라운드 경계선 묘사
+  ctx.fillStyle='#15803d';ctx.fillRect(0,320,W,10);
+
+  /* 완벽하게 개조된 고품격 마스터 나무 배치 (한 그루의 진짜 일러스트) */
+  drawArtisticTrunk(340, 325, 20, 160);
+  drawRichCanopy(340, 150, 85); // 고품격 나뭇잎 수관
+
+  /* 태양 예술성 가미 */
+  var sx=580,sy=80,sr=40;
+  if(phase!=null&&phase>.05){
+    ctx.save();ctx.beginPath();ctx.arc(sx,sy,sr+30,0,Math.PI*2);
+    ctx.fillStyle='rgba(253,224,71,0.22)';ctx.fill();ctx.restore();
+  }
+  for(var ri3=0;ri3<12;ri3++){
+    var a=ri3*Math.PI/6;
+    ctx.beginPath();ctx.moveTo(sx+Math.cos(a)*(sr+6),sy+Math.sin(a)*(sr+6));
+    ctx.lineTo(sx+Math.cos(a)*(sr+24),sy+Math.sin(a)*(sr+24));
+    ctx.strokeStyle='#facc15';ctx.lineWidth=3.5;ctx.stroke();
+  }
+  var sg=ctx.createRadialGradient(sx-6,sy-6,4,sx,sy,sr);
+  sg.addColorStop(0,'#fef08a');sg.addColorStop(1,'#fbbf24');
+  ctx.beginPath();ctx.arc(sx,sy,sr,0,Math.PI*2);ctx.fillStyle=sg;ctx.fill();
+  ctx.font='bold 14px Nanum Gothic,sans-serif';ctx.fillStyle='#78350f';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('태양',sx,sy);
+
+  if(phase==null)phase=0;
+
+  /* 햇빛 광선 수관 중심부로 */
+  if(phase>.03){
+    var lx=340,ly=130;
+    var rpts=[[lx,ly],[lx-50,ly+30],[lx+40,ly+20]];
+    ctx.save();
+    for(var ri4=0;ri4<rpts.length;ri4++){
+      var rg=ctx.createLinearGradient(sx,sy,rpts[ri4][0],rpts[ri4][1]);
+      rg.addColorStop(0,'rgba(253,224,71,0.9)');rg.addColorStop(1,'rgba(253,224,71,0.05)');
+      ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(rpts[ri4][0],rpts[ri4][1]);
+      ctx.strokeStyle=rg;ctx.lineWidth=ri4===0?5:3;ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /* 물방울 올라옴 (뿌리→줄기→잎) */
+  if(phase>.08&&phase<.45){
+    var wp2=ease((phase-.08)/.37);
+    var wdy=lerp(340,150,wp2); // 아래에서 나뭇잎 덩어리로 업로드
+    ctx.save();ctx.beginPath();ctx.arc(325,wdy,10,0,Math.PI*2);
+    ctx.fillStyle='#3b82f6';ctx.shadowColor='#93c5fd';ctx.shadowBlur=14;ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=2;ctx.stroke();ctx.restore();
+    if(wp2>.3){
+      roundRect2(265,wdy-22,55,20,10,'rgba(219,234,254,0.92)');
+      ctx.font='bold 10px Nanum Gothic,sans-serif';ctx.fillStyle='#1e40af';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText('물 💧',292,wdy-12);
+    }
+  }
+
+  /* CO₂ 대기중에서 기공으로 인입 */
+  if(phase>.18&&phase<.52){
+    var cp=ease((phase-.18)/.34);
+    var cox2=lerp(120,310,cp),coy2=130;
+    ctx.save();ctx.beginPath();ctx.arc(cox2,coy2,13,0,Math.PI*2);
+    ctx.fillStyle='rgba(124,58,237,0.85)';ctx.shadowColor='#c4b5fd';ctx.shadowBlur=12;ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=2;ctx.stroke();
+    ctx.font='bold 10px sans-serif';ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('CO₂',cox2,coy2);ctx.restore();
+    if(cp>.4){
+      roundRect2(95,coy2-28,80,20,10,'rgba(237,233,254,0.92)');
+      ctx.font='bold 10px Nanum Gothic,sans-serif';ctx.fillStyle='#4c1d95';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText('이산화탄소',135,coy2-18);
+    }
+  }
+
+  /* 광합성 활성화 이펙트 */
+  if(phase>.45&&phase<.62){
+    var fl=(phase-.45)/.17;
+    ctx.save();
+    ctx.beginPath();ctx.ellipse(340,140,85,60,-.1,0,Math.PI*2);
+    ctx.fillStyle='rgba(74,222,128,'+Math.sin(fl*Math.PI)*.6+')';ctx.fill();
+    ctx.beginPath();ctx.ellipse(340,140,55,40,-.1,0,Math.PI*2);
+    ctx.fillStyle='rgba(253,224,71,'+Math.sin(fl*Math.PI)*.5+')';ctx.fill();
+    ctx.restore();
+  }
+
+  /* 포도당 생성 반짝임 */
+  if(phase>.55){
+    var gp=(phase-.55)/.45;
+    var gpos=[[340,130],[310,160],[375,140]];
+    for(var gi2=0;gi2<gpos.length;gi2++){
+      if(gp>gi2*.22){
+        var fade=Math.min((gp-gi2*.22)*4,1);
+        ctx.save();ctx.globalAlpha=fade;ctx.shadowColor='#86efac';ctx.shadowBlur=10;
+        ctx.beginPath();
+        for(var hh=0;hh<6;hh++){var hha=hh*Math.PI/3-Math.PI/6;ctx.lineTo(gpos[gi2][0]+Math.cos(hha)*12,gpos[gi2][1]+Math.sin(hha)*12);}
+        ctx.closePath();ctx.fillStyle='#4ade80';ctx.fill();ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=1.5;ctx.stroke();
+        ctx.font='bold 9px sans-serif';ctx.fillStyle='#14532d';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText('포도당',gpos[gi2][0],gpos[gi2][1]);ctx.globalAlpha=1;ctx.restore();
+      }
+    }
+    
+    /* 산소 방출 공기방울 */
+    var opos=[[290,100],[400,90],[340,70]];
+    for(var oi2=0;oi2<opos.length;oi2++){
+      if(gp>oi2*.25){
+        var rise=(gp-oi2*.25)*75;
+        ctx.save();ctx.beginPath();ctx.arc(opos[oi2][0]+Math.sin(rise*.08)*8,opos[oi2][1]-rise,9,0,Math.PI*2);
+        ctx.fillStyle='rgba(186,230,253,0.75)';ctx.strokeStyle='rgba(56,189,248,0.9)';ctx.lineWidth=1.5;ctx.fill();ctx.stroke();
+        ctx.font='bold 8px sans-serif';ctx.fillStyle='#0369a1';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText('O₂',opos[oi2][0]+Math.sin(rise*.08)*8,opos[oi2][1]-rise);ctx.restore();
+      }
+    }
+    
+    /* 양분이 녹말로 배분되어 보관 */
+    if(gp>.6){
+      var sp=Math.min((gp-.6)/.4,1);
+      var spos=[[345,175],[320,145]];
+      for(var si3=0;si3<spos.length;si3++){
+        ctx.save();ctx.globalAlpha=sp;ctx.shadowColor='#fcd34d';ctx.shadowBlur=10;
+        ctx.beginPath();
+        for(var hh2=0;hh2<6;hh2++){var ha2=hh2*Math.PI/3-Math.PI/6;ctx.lineTo(spos[si3][0]+Math.cos(ha2)*11,spos[si3][1]+Math.sin(ha2)*11);}
+        ctx.closePath();ctx.fillStyle='#f59e0b';ctx.fill();ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=1.5;ctx.stroke();
+        ctx.font='bold 9px sans-serif';ctx.fillStyle='#78350f';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText('녹말',spos[si3][0],spos[si3][1]);ctx.globalAlpha=1;ctx.restore();
+      }
+    }
+  }
+
+  /* 하단 공식 네비게이션 피드백 */
+  roundRect2(30,H-52,360,36,10,'rgba(255,255,255,0.94)');
+  ctx.font='bold 14px Nanum Gothic,sans-serif';ctx.fillStyle='#166534';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText('물 + CO₂ + 햇빛 → 포도당 + O₂',40,H-34);
+}
+
+/* ═══════════════════════════════════════
+   유틸 함수들
+═══════════════════════════════════════ */
+function roundRect2(x,y,w,h,r,fill){
+  ctx.save();ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();ctx.restore();
+}
+function drawLabel(text,x,y,bg,tc){
+  ctx.save();ctx.font='bold 13px Nanum Gothic,sans-serif';
+  var tw=ctx.measureText(text).width+24;
+  ctx.beginPath();ctx.roundRect(x-tw/2,y-14,tw,28,14);
+  ctx.fillStyle=bg;ctx.fill();ctx.strokeStyle='rgba(0,0,0,.08)';ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle=tc;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,x,y);
+  ctx.restore();
+}
+
+/* ═══════════════════════════════════════
+   UI 업데이트
+═══════════════════════════════════════ */
+function updateUI(){
+  var s=STEPS[currentStep];
+  var pills=document.querySelectorAll('.step-pill');
+  pills.forEach(function(p,i){
+    p.classList.remove('active','done');
+    if(i===currentStep)p.classList.add('active');
+    else if(i<currentStep)p.classList.add('done');
+  });
+  document.getElementById('info-title').textContent=s.title;
+  document.getElementById('info-body').textContent='▶ 버튼을 눌러 애니메이션을 관찰해보세요!';
+  
+  var cardsEl=document.getElementById('cards');
+  cardsEl.innerHTML='';
+  var colors=['#fef3c7','#dbeafe','#dcfce7','#fef9c3'];
+  var tcols=['#78350f','#1e40af','#166534','#78350f'];
+  s.cards.forEach(function(c,i){
+    var d=document.createElement('div');
+    d.className='card';
+    d.style.borderColor=colors[i]||'#e5e7eb';
+    d.style.background=colors[i]||'#f9fafb';
+    d.innerHTML='<div class="card-icon">'+c.icon+'</div>'
+      +'<div class="card-title" style="color:'+(tcols[i]||'#374151')+'">'+c.title+'</div>'
+      +'<div class="card-desc">'+c.desc.replace(/\n/g,'<br>')+'</div>';
+    cardsEl.appendChild(d);
+  });
+  
+  document.getElementById('btn-prev').disabled=currentStep===0;
+  document.getElementById('btn-next').disabled=currentStep===STEPS.length-1;
+  document.getElementById('btn-play').textContent='▶ 애니메이션 보기';
+  s.draw(null);
+}
+
+/* ═══════════════════════════════════════
+   애니메이션 엔진 라인업
+═══════════════════════════════════════ */
+function animRoot(){
+  var T=320,t=0;
+  var msgs=[
+    {at:.1,t:'🌱 뿌리털이 흙 속 물을 빨아들여요!'},
+    {at:.5,t:'💧 흡수된 물이 중심 뿌리로 모여요!'},
+    {at:.8,t:'⬆️ 물이 줄기 쪽으로 올라가요!'}
+  ];
+  var mi=0;
+  function frame(){
+    var p=t/T;
+    while(mi<msgs.length&&p>=msgs[mi].at){document.getElementById('info-body').textContent=msgs[mi].t;mi++;}
+    ctx.clearRect(0,0,W,H);drawRoot(p);
+    t++;
+    if(t<=T)animId=requestAnimationFrame(frame);
+    else{busy=false;document.getElementById('btn-play').textContent='🔄 다시 보기';document.getElementById('btn-play').disabled=false;}
+  }
+  animId=requestAnimationFrame(frame);
+}
+
+function animStem(){
+  var T=400,t=0;
+  var msgs=[
+    {at:.05,t:'💧 [물관↑] 물이 물관을 타고 위로 올라가요!'},
+    {at:.45,t:'🔶 [체관↓] 광합성으로 만든 양분이 체관으로 내려가요!'},
+    {at:.85,t:'✨ 물관과 체관이 함께 식물을 살려요!'}
+  ];
+  var mi=0;
+  function frame(){
+    var p=t/T;
+    while(mi<msgs.length&&p>=msgs[mi].at){document.getElementById('info-body').textContent=msgs[mi].t;mi++;}
+    ctx.clearRect(0,0,W,H);
+    var wy=lerp(H+10,35,ease(Math.min(p/.55,1)));
+    drawStem(wy);
+    t++;
+    if(t<=T)animId=requestAnimationFrame(frame);
+    else{busy=false;document.getElementById('btn-play').textContent='🔄 다시 보기';document.getElementById('btn-play').disabled=false;}
+  }
+  animId=requestAnimationFrame(frame);
+}
+
+function animLeaf(){
+  var T=360,t=0;
+  var msgs=[
+    {at:.1,t:'💧 물관에서 올라온 물이 잎에 도달해요!'},
+    {at:.35,t:'💨 기공이 열리고 수증기가 빠져나가요!'},
+    {at:.65,t:'🌬️ 이게 바로 증산 작용! 물이 위로 올라오는 힘이 돼요.'}
+  ];
+  var mi=0;
+  function frame(){
+    var p=t/T;
+    while(mi<msgs.length&&p>=msgs[mi].at){document.getElementById('info-body').textContent=msgs[mi].t;mi++;}
+    ctx.clearRect(0,0,W,H);drawLeafScene(p);
+    t++;
+    if(t<=T)animId=requestAnimationFrame(frame);
+    else{busy=false;document.getElementById('btn-play').textContent='🔄 다시 보기';document.getElementById('btn-play').disabled=false;}
+  }
+  animId=requestAnimationFrame(frame);
+}
+
+function animPhoto(){
+  var T=480,t=0;
+  var msgs=[
+    {at:.04,t:'☀️ 태양 에너지가 잎으로 쏟아져요! 엽록소가 흡수해요.'},
+    {at:.18,t:'💧 뿌리에서 물관을 타고 물이 잎에 도달해요!'},
+    {at:.28,t:'☁️ 기공으로 이산화탄소(CO₂)가 들어와요!'},
+    {at:.48,t:'⚡ 물 + CO₂ + 햇빛 → 광합성 반응!'},
+    {at:.60,t:'🍬 포도당(양분)이 만들어지고 산소(O₂)가 나와요!'},
+    {at:.80,t:'🔶 포도당이 녹말로 바뀌어 잎에 저장돼요!'}
+  ];
+  var mi=0;
+  function frame(){
+    var p=t/T;
+    while(mi<msgs.length&&p>=msgs[mi].at){document.getElementById('info-body').textContent=msgs[mi].t;mi++;}
+    ctx.clearRect(0,0,W,H);drawPhotoScene(p);
+    t++;
+    if(t<=T)animId=requestAnimationFrame(frame);
+    else{busy=false;document.getElementById('btn-play').textContent='🔄 다시 보기';document.getElementById('btn-play').disabled=false;}
+  }
+  animId=requestAnimationFrame(frame);
+}
+
+/* ═══════════════════════════════════════
+   버튼 핸들러
+═══════════════════════════════════════ */
+function playAnim(){
+  if(busy)return;
+  if(animId)cancelAnimationFrame(animId);
+  busy=true;
+  document.getElementById('btn-play').disabled=true;
+  var s=STEPS[currentStep];
+  s.anim();
+}
+function goStep(i){
+  if(busy)return;
+  if(animId)cancelAnimationFrame(animId);
+  busy=false;currentStep=i;updateUI();
+}
+function nextStep(){if(currentStep<STEPS.length-1)goStep(currentStep+1);}
+function prevStep(){if(currentStep>0)goStep(currentStep-1);}
+
+window.goStep=goStep;window.playAnim=playAnim;window.nextStep=nextStep;window.prevStep=prevStep;
+
+updateUI();
+})();
+</script>
+</body>
+</html>
